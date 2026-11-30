@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- BlackFlag: a reverse-engineering learning lab for Windows. WinForms on .NET 10. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>BlackFlag</AssemblyName>
+    <ApplicationIcon>Assets\BlackFlag.ico</ApplicationIcon>
+    <Version>0.3.0</Version>
+    <Product>BlackFlag</Product>
+    <!-- DockPanelSuite is an older WinForms library: fine on .NET 10, just quiet its warnings -->
+    <NoWarn>$(NoWarn);NU1701;WFO1000</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="DockPanelSuite" Version="3.1.1" />
+    <PackageReference Include="DockPanelSuite.ThemeVS2015" Version="3.1.1" />
+    <PackageReference Include="Iced" Version="1.22.0" />
+    <PackageReference Include="ICSharpCode.Decompiler" Version="11.2.0.10050" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\skull.png" LogicalName="skull.png" />
+    <EmbeddedResource Include="Assets\icon96.png" LogicalName="icon96.png" />
+    <EmbeddedResource Include="Assets\BlackFlag.ico" LogicalName="BlackFlag.ico" />
+    <EmbeddedResource Include="Assets\bf_mouth0.png" LogicalName="bf_mouth0.png" />
+    <EmbeddedResource Include="Assets\bf_mouth1.png" LogicalName="bf_mouth1.png" />
+    <EmbeddedResource Include="Assets\bf_mouth2.png" LogicalName="bf_mouth2.png" />
+    <EmbeddedResource Include="Assets\bf_mouth3.png" LogicalName="bf_mouth3.png" />
+    <None Include="GhidraScripts\*.java" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
