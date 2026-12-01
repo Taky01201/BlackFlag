@@ -66,6 +66,7 @@ sealed class AcademyView : SkullPanel
         p.Paint += (_, e) => { using var pen = new Pen(next ? T.Hi : T.Line); e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1); };
         string mark = solved ? "✓" : open ? "▶" : "🔒";
         var title = T.L($"{mark}  {m.Id}  {m.Title}", 15, open ? T.Hi : T.Dim, FontStyle.Bold);
+        var tier = T.L(Academy.TierName(m.Tier), 9, !open ? T.Dim : m.Tier >= Tier.Hard ? T.Warn : T.Sub, FontStyle.Bold);
         title.Location = new Point(T.Sc(12), T.Sc(8));
         string tools = m.Tools.Length == 0 ? "" : "  ·  new tool: " + string.Join(", ", m.Tools.Select(t => Academy.ToolNames[t]));
         string status = solved ? $"solved · +{Academy.Points(m)} pts" + (st!.HintsUsed > 0 ? $" ({st.HintsUsed} hints)" : "")
@@ -77,7 +78,8 @@ sealed class AcademyView : SkullPanel
         var right = T.L(status + tools, 10, solved ? T.Label : next ? T.Warn : T.Label);
         right.Location = new Point(w - T.Sc(310), T.Sc(12));
         right.MaximumSize = new Size(T.Sc(300), T.Sc(44));
-        p.Controls.AddRange(new Control[] { title, sub, right });
+        p.Controls.AddRange(new Control[] { title, sub, right, tier });
+        tier.Location = new Point(title.Right + T.Sc(10), T.Sc(13));
         if (open)
         {
             var go = T.B(solved ? "OPEN" : st != null ? "CONTINUE ▶" : "START ▶", next);
@@ -101,6 +103,7 @@ sealed class MissionPanel : BfPanel
     static event Action? CurrentChanged;
     public static event Action<Mission>? Restart;      // MainForm reopens the new target
     public static event Action<Mission>? GoNext;
+    public static event Action<Mission>? TourRequested;   // MainForm runs the guided tour (bubbles over the panels)
     public static void Set(Mission? m) { Current = m; CurrentChanged?.Invoke(); }
 
     readonly SkullPanel host = new() { Dock = DockStyle.Fill, Alpha = 0.05f, AutoScroll = true };
@@ -144,15 +147,25 @@ sealed class MissionPanel : BfPanel
         }
         var st = Academy.State(m);
         var chapter = Academy.Chapters.First(c => c.No == m.Chapter);
+        Parts.Clear();
         Add(T.L($"// MISSION {m.Id} · CHAPTER {chapter.No} {chapter.Name}", 10, T.Label), 2);
+        Add(T.L(Academy.TierName(m.Tier) + $" · {Academy.TierPoints(m.Tier)} pts", 10, m.Tier >= Tier.Hard ? T.Warn : T.Sub, FontStyle.Bold), 2);
         Add(T.L(m.Title + (st?.Solved == true ? "  ✓" : ""), 24, T.Hi), 4);
-        Add(T.L(m.Story, 12, T.Sub));
+        Add(T.L(m.Story, 12, T.Sub), 8);
+        Add(T.L("BRIEFING", 10, T.Label), 2);
+        Add(T.L(m.Brief, 12, T.Text), 8);
         Add(T.L("GOAL", 10, T.Label), 2);
         Add(T.L(m.Goal, 13, T.Hi), 10);
 
         var buttons = Row();
+        bool runnable = m.Target.EndsWith(".exe") && m.Id != "1.8";
         var run = T.B("▶ RUN TARGET", true);
         run.Click += (_, _) => RunTarget(m);
+        run.Visible = runnable;
+        var tour = T.B("📖 TUTORIAL (free)");
+        tour.Click += (_, _) => TourRequested?.Invoke(m);
+        Parts["run"] = run;
+        Parts["tutorial"] = tour;
         var fresh = T.B("↻ NEW SECRETS");
         fresh.Click += (_, _) =>
         {
@@ -162,7 +175,8 @@ sealed class MissionPanel : BfPanel
         };
         var folder = T.B("📂 FOLDER");
         folder.Click += (_, _) => Process.Start("explorer.exe", "/select,\"" + Academy.TargetPath(m) + "\"");
-        foreach (var b in new[] { run, fresh, folder }) { b.Margin = new Padding(0, 0, T.Sc(6), T.Sc(6)); buttons.Controls.Add(b); }
+        foreach (var b in new[] { run, tour, fresh, folder }) { if (b.Visible) { b.Margin = new Padding(0, 0, T.Sc(6), T.Sc(6)); buttons.Controls.Add(b); } }
+        if (!runnable) Parts["run"] = buttons;
         Put(buttons, 10);
 
         // answer
@@ -171,9 +185,10 @@ sealed class MissionPanel : BfPanel
             if (m.Quiz) QuizUi(m, st, Add, Put, w);
             else
             {
-                Add(T.L("FLAG", 10, T.Label), 2);
+                bool pin = m.Id == "1.7";
+                Add(T.L(pin ? "ANSWER: THE SERVICE PIN" : "FLAG", 10, T.Label), 2);
                 var box = T.Box(14);
-                box.PlaceholderText = "BF{…}";
+                box.PlaceholderText = pin ? "digits" : "BF{…}";
                 box.Width = Math.Min(w - T.Sc(110), T.Sc(380));
                 var submit = T.B("SUBMIT", true);
                 var row = Row();
@@ -184,13 +199,14 @@ sealed class MissionPanel : BfPanel
                 {
                     if (box.Text.Trim().Length == 0) return;
                     bool ok = Academy.SubmitFlag(m, box.Text);
-                    resultText = ok ? "" : "✗ Not the flag. (Is it the one this copy printed? ↻ NEW SECRETS changes it.)";
+                    resultText = ok ? "" : m.Id == "1.7" ? "✗ Not the PIN this lock uses." : "✗ Not the flag. (Is it the one this copy printed? ↻ NEW SECRETS changes it.)";
                     resultColor = T.Warn;
                     Rebuild();
                 }
                 submit.Click += (_, _) => Check();
                 box.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Check(); } };
                 Put(row, 4);
+                Parts["answer"] = row;
             }
             if (resultText.Length > 0) Add(T.L(resultText, 12, resultColor), 8);
         }
@@ -201,7 +217,7 @@ sealed class MissionPanel : BfPanel
         void Hints()
         {
             int shown = solved ? m.Hints.Length : used;
-            Add(T.L("HINTS" + (solved ? "" : "  (−25 pts each, the first one is a question)"), 10, T.Label), 4);
+            Parts["hint"] = Add(T.L("HINTS" + (solved ? "" : $"  (−{Academy.HintCost(m.Tier)} pts each, the first one is a question) · the TUTORIAL is free"), 10, T.Label), 4);
             for (int i = 0; i < shown; i++) Add(T.L($"{i + 1}. {m.Hints[i]}", 12, T.Text), 6);
             if (!solved && used < m.Hints.Length)
             {
@@ -220,10 +236,13 @@ sealed class MissionPanel : BfPanel
             Add(T.L("DEBRIEF", 10, T.Label), 2);
             Add(T.L(m.Debrief, 12, T.Text), 10);
             var row = Row();
-            var src = T.B("SEE THE SOURCE CODE");
-            src.Click += (_, _) => ShowSource(m);
-            src.Margin = new Padding(0, 0, T.Sc(6), T.Sc(6));
-            row.Controls.Add(src);
+            if (Academy.Source(m) != null)
+            {
+                var src = T.B("SEE THE SOURCE CODE");
+                src.Click += (_, _) => ShowSource(m);
+                src.Margin = new Padding(0, 0, T.Sc(6), T.Sc(6));
+                row.Controls.Add(src);
+            }
             int i = Array.IndexOf(Academy.All, m);
             if (i + 1 < Academy.All.Length)
             {
@@ -245,7 +264,8 @@ sealed class MissionPanel : BfPanel
         for (int i = 0; i < st.Questions.Count; i++)
         {
             var q = st.Questions[i];
-            add(T.L($"{i + 1}. {q.Text}", 12, T.Hi), 3);
+            var ql = add(T.L($"{i + 1}. {q.Text}", 12, T.Hi), 3);
+            if (i == 0) Parts["answer"] = ql;
             Control input;
             if (q.Options != null)
             {
@@ -303,7 +323,7 @@ sealed class MissionPanel : BfPanel
         head.MaximumSize = new Size(T.Sc(880), 0);
         var code = T.Code(13);
         code.Dock = DockStyle.Fill;
-        code.Text = Academy.Source(m) + "\n\n/* ===================== bf.h ===================== */\n\n" + Encoding.UTF8.GetString(Academy.Resource("bf.h"));
+        code.Text = (Academy.Source(m) ?? "") + "\n\n/* ===================== bf.h ===================== */\n\n" + Encoding.UTF8.GetString(Academy.Resource("bf.h"));
         CodeColor(code);
         f.Controls.Add(code);
         f.Controls.Add(head);
@@ -341,13 +361,16 @@ sealed class TransformPanel : BfPanel
         input.PlaceholderText = "text to transform (or pick a string in STRINGS)";
         input.Location = new Point(T.Sc(6), T.Sc(8));
         op.Font = T.F(12);
-        op.Items.AddRange(new object[] { "Reverse", "Caesar: all 25 shifts", "XOR one byte: readable results", "Base64 → text", "Hex → text", "Text → hex" });
+        op.Items.AddRange(new object[] { "Reverse", "Caesar: all 25 shifts", "XOR one byte (text input)", "XOR one byte (HEX input)", "Base64 → text",
+            "Inflate zlib (HEX input)", "Hex → text", "Text → hex" });
         op.SelectedIndex = 1;
         op.Location = new Point(T.Sc(6), T.Sc(44));
         op.Width = T.Sc(260);
         useSel.Location = new Point(op.Right + T.Sc(8), T.Sc(42));
         useSel.Click += (_, _) => { if (picked.Length > 0) input.Text = picked; };
         bar.Controls.AddRange(new Control[] { input, op, useSel });
+        Parts["op"] = op;
+        Parts["input"] = input;
         bar.Resize += (_, _) => input.Width = Math.Max(T.Sc(200), bar.ClientSize.Width - T.Sc(12));
         output.Dock = DockStyle.Fill;
         Controls.Add(output);
@@ -364,9 +387,10 @@ sealed class TransformPanel : BfPanel
     {
         0 => new("REVERSE", "Writes the text backwards. Programs sometimes store a secret backwards so it doesn't jump out in a strings list."),
         1 => new("CAESAR SHIFT", "Moves every letter forward in the alphabet by the same number (shift 3: a→d, b→e … z→c). Only 25 shifts exist, so we just show all of them: look for the line that makes sense."),
-        2 => new("XOR", "XOR mixes each byte with a key byte. Doing it twice with the same key gives the original back, which is why programs love it for hiding text. With a one-byte key there are only 255 keys: we try them all and show the ones that come out readable."),
-        3 => new("BASE64", "A way to write any bytes using only letters, digits, + and /. Often ends with = or ==. It is NOT encryption: anyone can turn it back."),
-        4 => new("HEX → TEXT", "Turns hex digits (48 65 6C 6C 6F) back into the letters they stand for (Hello)."),
+        2 or 3 => new("XOR", "XOR mixes each byte with a key byte. Doing it twice with the same key gives the original back, which is why programs love it for hiding text. With a one-byte key there are only 255 keys: we try them all and show the ones that come out readable. ★ = only letters and digits (the likeliest).\n\nHEX input: paste bytes like 3A 2F 11 (from HEX → ⧉ COPY HEX FROM HERE). It stops at the first 00 byte (text in programs ends with 00)."),
+        4 => new("BASE64", "A way to write any bytes using only letters, digits, + and /. Often ends with = or ==. It is NOT encryption: anyone can turn it back."),
+        5 => new("ZLIB / COMPRESSION", "Compressed data looks random (high entropy), but unlike encryption it needs no key: anyone can unpack it. zlib data usually starts with 78 01, 78 5E, 78 9C or 78 DA. Paste hex bytes starting AT that 78; extra bytes after the end are ignored."),
+        6 => new("HEX → TEXT", "Turns hex digits (48 65 6C 6C 6F) back into the letters they stand for (Hello)."),
         _ => new("TEXT → HEX", "Shows the byte values of each letter. Handy for searching in the HEX panel."),
     };
 
@@ -383,22 +407,41 @@ sealed class TransformPanel : BfPanel
                     for (int k = 1; k < 26; k++)
                         sb.AppendLine($"back {k,2}: " + new string(s.Select(c => Shift(c, -k)).ToArray()));
                     break;
-                case 2:
-                    var bytes = Encoding.Latin1.GetBytes(s);
+                case 2 or 3:
+                    var bytes = op.SelectedIndex == 2 ? Encoding.Latin1.GetBytes(s) : HexBytes(s);
+                    if (op.SelectedIndex == 3 && Array.IndexOf(bytes, (byte)0) is int end and >= 0) bytes = bytes[..end];
                     for (int k = 1; k < 256; k++)
                     {
                         var r = bytes.Select(b => (byte)(b ^ k)).ToArray();
-                        if (r.All(b => b is >= 0x20 and < 0x7F)) sb.AppendLine($"key 0x{k:X2}: {Encoding.ASCII.GetString(r)}");
+                        if (r.Length > 0 && r.All(b => b is >= 0x20 and < 0x7F))
+                            sb.AppendLine((r.All(b => char.IsAsciiLetterOrDigit((char)b)) ? "★ " : "  ") + $"key 0x{k:X2}: {Encoding.ASCII.GetString(r)}");
                     }
                     if (sb.Length == 0 && s.Length > 0) sb.Append("No key makes it fully readable.");
                     break;
-                case 3: sb.Append(Encoding.UTF8.GetString(Convert.FromBase64String(s.Trim()))); break;
-                case 4: sb.Append(Encoding.Latin1.GetString(Convert.FromHexString(new string(s.Where(Uri.IsHexDigit).ToArray())))); break;
+                case 4: sb.Append(Encoding.UTF8.GetString(Convert.FromBase64String(new string(s.Where(c => !char.IsWhiteSpace(c)).ToArray())))); break;
+                case 5:
+                {
+                    using var src = new MemoryStream(HexBytes(s));
+                    using var z = new System.IO.Compression.ZLibStream(src, System.IO.Compression.CompressionMode.Decompress);
+                    using var dst = new MemoryStream();
+                    var buf = new byte[4096];
+                    try { int n; while ((n = z.Read(buf)) > 0) dst.Write(buf, 0, n); }
+                    catch (InvalidDataException) { if (dst.Length == 0) throw new Exception("this isn't zlib data (does it start with 78 …?)"); }
+                    sb.Append(Encoding.UTF8.GetString(dst.ToArray()));
+                    break;
+                }
+                case 6: sb.Append(Encoding.Latin1.GetString(HexBytes(s))); break;
                 default: sb.Append(string.Join(" ", Encoding.UTF8.GetBytes(s).Select(b => b.ToString("X2")))); break;
             }
         }
         catch (Exception ex) { sb.Append("Can't: " + ex.Message); }
         output.Text = sb.ToString();
+    }
+
+    static byte[] HexBytes(string s)
+    {
+        var h = new string(s.Where(Uri.IsHexDigit).ToArray());
+        return Convert.FromHexString(h.Length % 2 == 0 ? h : h[..^1]);
     }
 
     static char Shift(char c, int k)

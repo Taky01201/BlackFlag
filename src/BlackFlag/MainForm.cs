@@ -41,7 +41,8 @@ sealed class MainForm : Form
     readonly FlowLayoutPanel tabs = new() { Dock = DockStyle.Fill, WrapContents = false, BackColor = T.Bar, AutoScroll = false };
     readonly FlowLayoutPanel right = new() { Dock = DockStyle.Right, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = T.Bar, AutoSize = true };
     readonly Button academyBtn = T.B("ACADEMY"), labBtn = T.B("LAB");
-    readonly Button open = T.B("+ OPEN FILE"), add = T.B("+ PANEL ▾", true), layout = T.B("LAYOUT ▾");
+    readonly Button open = T.B("+ OPEN FILE"), add = T.B("+ PANEL ▾", true), layout = T.B("LAYOUT ▾"), tourBtn = T.B("📖 TOUR");
+    Button? lockBtn;
     readonly Label rank = T.L("", 11, T.Sub);
     readonly Label clock = T.L("", 11, T.Label);
     readonly LockView lockView = new();
@@ -52,6 +53,7 @@ sealed class MainForm : Form
     Case? current;
     bool inLab;
     readonly string? startFile;
+    TourOverlay? tour;
     readonly ContextMenuStrip panelMenu = new() { Renderer = new ToolStripProfessionalRenderer(new DarkColors()) };
     readonly ContextMenuStrip layoutMenu = new() { Renderer = new ToolStripProfessionalRenderer(new DarkColors()) };
 
@@ -91,6 +93,7 @@ sealed class MainForm : Form
         academy.Start += StartMission;
         MissionPanel.GoNext += StartMission;
         MissionPanel.Restart += m => { Reopen(Academy.TargetPath(m)); };
+        MissionPanel.TourRequested += m => { ShowLab(); (tour ??= new TourOverlay(this, Locate)).Start(m.Tour); };
         Academy.Changed += () => BeginInvoke(OnProgress);
         foreach (var c in new Control[] { this, dock })
         {
@@ -122,14 +125,15 @@ sealed class MainForm : Form
         tabs.Padding = new Padding(T.Sc(12), T.Sc(6), 0, 0);
         right.Padding = new Padding(0, T.Sc(7), T.Sc(10), 0);
 
-        var lockBtn = T.B("🔒 LOCK");
+        lockBtn = T.B("🔒 LOCK");
         lockBtn.Click += (_, _) => LockNow();
+        tourBtn.Click += (_, _) => { ShowLab(); (tour ??= new TourOverlay(this, Locate)).Start(AppTour.Steps); };
         layout.Click += (_, _) => { BuildLayoutMenu(); layoutMenu.Show(layout, new Point(0, layout.Height)); };
         add.Click += (_, _) => { BuildPanelMenu(); panelMenu.Show(add, new Point(0, add.Height)); };
         open.Click += (_, _) => PickFile();
         clock.Margin = new Padding(T.Sc(6), T.Sc(8), 0, 0);
         rank.Margin = new Padding(T.Sc(10), T.Sc(8), T.Sc(6), 0);
-        foreach (var b in new Control[] { clock, lockBtn, rank, layout, add, open }) { b.Margin = new Padding(T.Sc(6), b.Margin.Top, b.Margin.Right, 0); right.Controls.Add(b); }
+        foreach (var b in new Control[] { clock, lockBtn, rank, tourBtn, layout, add, open }) { b.Margin = new Padding(T.Sc(6), b.Margin.Top, b.Margin.Right, 0); right.Controls.Add(b); }
         top.Controls.Add(tabs);
         top.Controls.Add(right);
         top.Controls.Add(left);
@@ -206,6 +210,7 @@ sealed class MainForm : Form
         SaveLayout("_last");
         Store.Lock();
         panels["notes"].ShowCase(null);
+        tour?.Hide();
         lockView.Reset();
         top.Visible = false;
         lockView.Visible = true;
@@ -223,13 +228,48 @@ sealed class MainForm : Form
     {
         if (!lockView.Visible && !unlockView.Visible) { ((NotesPanel)panels["notes"]).Flush(); SaveLayout("_last"); }
         GhidraJob.KillAll();
+        tour?.Close();
         base.OnFormClosing(e);
     }
 
     // MARK: missions
 
+    /// Where a tour target is on screen ("strings" or "mission.run"), after bringing that panel to the front.
+    Rectangle? Locate(string target)
+    {
+        foreach (var t in target.Split('|')) if (LocateOne(t) is { } r) return r;
+        return null;
+    }
+
+    Rectangle? LocateOne(string target)
+    {
+        if (target.StartsWith("bar."))
+        {
+            Control? bc = target[4..] switch
+            {
+                "academy" => academyBtn, "lab" => labBtn, "open" => open, "panel" => add, "layout" => layout, "rank" => rank, "lock" => lockBtn,
+                "tabs" => tabs.Controls.Count > 0 ? tabs : null, _ => null,
+            };
+            return bc is { Visible: true } ? bc.RectangleToScreen(bc.ClientRectangle) : null;
+        }
+        var parts = target.Split('.', 2);
+        if (!panels.TryGetValue(parts[0], out var p) || !Academy.ToolUnlocked(parts[0])) return null;
+        if (p.DockPanel == null) p.Show(dock, DockState.Document); else if (p.IsHidden || !p.Visible) p.Show();
+        p.Activate();
+        Control c = p;
+        if (parts.Length > 1 && p.Part(parts[1]) is { } part && part.Visible)
+        {
+            for (var up = part.Parent; up != null; up = up.Parent)
+                if (up is ScrollableControl { AutoScroll: true } sc) { sc.ScrollControlIntoView(part); break; }
+            c = part;
+        }
+        var r = c.RectangleToScreen(c.ClientRectangle);
+        return r.Width > 0 && r.Height > 0 ? r : null;
+    }
+
     void StartMission(Mission m)
     {
+        bool firstTime = Academy.State(m) == null;
         string path;
         try { path = Academy.Prepare(m); }
         catch (Exception ex) { MessageBox.Show("Couldn't prepare the mission: " + ex.Message, "BlackFlag"); return; }
@@ -238,8 +278,9 @@ sealed class MainForm : Form
         if (panels["mission"].DockPanel == null) panels["mission"].Show(dock, DockState.DockRight); else panels["mission"].Show();
         Reopen(path);
         panels["mission"].Activate();
+        if (firstTime) BeginInvoke(() => (tour ??= new TourOverlay(this, Locate)).Start(m.Tour));   // first visit: the tour starts by itself
         Bus.Learn(new Topic($"MISSION {m.Id} · {m.Title}", m.Story + "\n\n" + m.Goal +
-            "\n\nThe target is open in the Lab. ▶ RUN TARGET (Mission panel) starts it in its own window." +
+            "\n\nThe target is open in the Lab. 📖 TUTORIAL (Mission panel) walks you through the tools, for free." +
             (m.Tools.Length > 0 ? "\n\nNEW TOOL: " + string.Join(", ", m.Tools.Select(t => Academy.ToolNames[t])) + "." : "")));
     }
 

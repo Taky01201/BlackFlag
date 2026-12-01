@@ -27,6 +27,10 @@ abstract class BfPanel : DockContent
 
     protected override string GetPersistString() => Id;
 
+    /// Named pieces of the panel the guided tour can point at ("search", "find"…).
+    protected readonly Dictionary<string, Control> Parts = new();
+    public Control? Part(string name) => Parts.GetValueOrDefault(name);
+
     public void ShowCase(Case? c)
     {
         Case = c;
@@ -279,6 +283,7 @@ sealed class StringsPanel : BfPanel
         filter.Width = T.Sc(110);
         count.Location = new Point(filter.Right + T.Sc(10), T.Sc(13));
         bar.Controls.AddRange(new Control[] { search, filter, count });
+        Parts["search"] = bar;
         Controls.Add(list);
         Controls.Add(bar);
         search.TextChanged += (_, _) => Apply();
@@ -310,9 +315,21 @@ sealed class ImportsPanel : BfPanel
         Font = T.F(12), HideSelection = false, FullRowSelect = true, ShowLines = false,
     };
 
+    readonly ComboBox group = new() { DropDownStyle = ComboBoxStyle.DropDownList, BackColor = T.Panel, ForeColor = T.Hi, FlatStyle = FlatStyle.Flat };
+
     public ImportsPanel() : base("IMPORTS")
     {
+        var bar = Bar(40);
+        group.Font = T.F(12);
+        group.Items.AddRange(new object[] { "GROUP: BY POWER", "GROUP: BY DLL" });
+        group.SelectedIndex = 0;
+        group.Width = T.Sc(200);
+        group.Location = new Point(T.Sc(6), T.Sc(6));
+        group.SelectedIndexChanged += (_, _) => OnCase();
+        bar.Controls.Add(group);
+        Parts["group"] = bar;
         Controls.Add(tree);
+        Controls.Add(bar);
         tree.AfterSelect += (_, e) =>
         {
             switch (e.Node?.Tag)
@@ -333,6 +350,18 @@ sealed class ImportsPanel : BfPanel
         if (Case != null)
         {
             if (Case.Imports.Count == 0) tree.Nodes.Add(Case.Kind == FileKind.Firmware ? "Firmware has no import list: it talks to hardware directly." : "No imports found.");
+            if (group.SelectedIndex == 1)
+            {
+                foreach (var lib in Case.Imports.GroupBy(i => i.Library, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()))
+                {
+                    var n = tree.Nodes.Add($"{lib.Key}  ({lib.Count()} functions)");
+                    n.Tag = lib.First().Capability;
+                    n.ForeColor = T.Hi;
+                    foreach (var i in lib) n.Nodes.Add(new TreeNode($"{i.Name}   · {i.Capability}") { Tag = i, ForeColor = Flagged.Contains(i.Capability) ? T.Warn : T.Text });
+                }
+                tree.EndUpdate();
+                return;
+            }
             foreach (var cap in Order)
             {
                 var items = Case.Imports.Where(i => i.Capability == cap).ToList();
@@ -372,9 +401,24 @@ sealed class HexPanel : BfPanel
         find.PlaceholderText = "find bytes (4D 5A) or text";
         find.Width = T.Sc(260);
         find.Location = new Point(go.Right + T.Sc(8), T.Sc(9));
+        var copy = T.B("⧉ COPY HEX FROM HERE");
+        copy.Location = new Point(find.Right + T.Sc(10), T.Sc(6));
+        copy.Click += (_, _) =>
+        {
+            if (Case == null) return;
+            long from = Math.Max(0, lastSelected);
+            int n = (int)Math.Min(8192, Case.Bytes.Length - from);
+            if (n <= 0) return;
+            Clipboard.SetText(string.Join(" ", Case.Bytes.Skip((int)from).Take(n).Select(b => b.ToString("X2"))));
+            Bus.Learn("COPIED", $"{n} bytes from offset 0x{from:X} are on the clipboard as hex (\"78 9C 4B …\").\n\nPaste them into TRANSFORM and pick a mode that says HEX input. " +
+                "Too many bytes is fine: the transform stops where the data ends.");
+        };
         var ro = T.L("read only", 10, T.Label);
-        ro.Location = new Point(find.Right + T.Sc(10), T.Sc(14));
-        bar.Controls.AddRange(new Control[] { go, find, ro });
+        ro.Location = new Point(copy.Right + T.Sc(10), T.Sc(14));
+        copy.SizeChanged += (_, _) => ro.Left = copy.Right + T.Sc(10);
+        bar.Controls.AddRange(new Control[] { go, find, copy, ro });
+        Parts["find"] = find;
+        Parts["copy"] = copy;
         Controls.Add(hex);
         Controls.Add(bar);
         go.KeyDown += (_, e) =>
@@ -392,6 +436,7 @@ sealed class HexPanel : BfPanel
         };
         hex.Selected += off =>
         {
+            lastSelected = off;
             if (Case == null) return;
             var reg = Case.Regions.LastOrDefault(r => off >= r.Start && off < r.End);
             var t = off < 4 ? Explain.Magic(Case.Bytes, 0) : new Topic(reg != null ? reg.Name.ToUpperInvariant() : $"BYTE 0x{off:X}",
@@ -403,7 +448,9 @@ sealed class HexPanel : BfPanel
         Bus.Goto += off => { if (Case != null) hex.GoTo(off); };
     }
 
-    protected override void OnCase() => hex.Load(Case);
+    long lastSelected;
+
+    protected override void OnCase() { lastSelected = 0; hex.Load(Case); }
 }
 
 // MARK: Assembly

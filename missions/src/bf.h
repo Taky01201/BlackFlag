@@ -7,6 +7,9 @@
 #include <windows.h>
 
 #define SLOT(name, marker) static volatile unsigned char name[48] = marker "...................................."
+#define D16 "................"
+/* a bigger slot (BlackFlag fills everything between the marker and the final 0) */
+#define SLOT200(name, marker) static volatile unsigned char name[200] = marker D16 D16 D16 D16 D16 D16 D16 D16 D16 D16 D16 "............"
 #define FLAG_KEY 0x5A   /* the flag slot is XOR-ed with this so it doesn't show up as text */
 
 #pragma function(memset)
@@ -38,8 +41,39 @@ static int same(const char *a, const char *b)
 static void take(const volatile unsigned char *slot, char *out)
 {
     int i = 0;
-    for (; i < 47 && slot[i]; i++) out[i] = (char)slot[i];
+    for (; i < 199 && slot[i]; i++) out[i] = (char)slot[i];
     out[i] = 0;
+}
+
+/* the text after the first '=' (slots like "vault.key.current=xxxx") */
+static const char *after_eq(const char *s) { while (*s && *s != '=') s++; return *s ? s + 1 : s; }
+
+static int starts(const char *s, const char *p) { while (*p && *s == *p) { s++; p++; } return *p == 0; }
+
+static const char *find(const char *s, const char *p) { for (; *s; s++) if (starts(s, p)) return s; return 0; }
+
+/* Base64 → bytes (what the "leaky" missions use for their config) */
+static int b64val(char c)
+{
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+}
+static int b64decode(const char *in, char *out, int max)
+{
+    int n = 0, bits = 0, v;
+    unsigned acc = 0;
+    for (; *in && n < max - 1; in++) {
+        if ((v = b64val(*in)) < 0) continue;
+        acc = (acc << 6) | (unsigned)v;
+        bits += 6;
+        if (bits >= 8) { bits -= 8; out[n++] = (char)((acc >> bits) & 0xFF); }
+    }
+    out[n] = 0;
+    return n;
 }
 
 static void show_flag(const volatile unsigned char *slot)
