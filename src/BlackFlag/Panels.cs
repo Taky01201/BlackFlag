@@ -266,7 +266,7 @@ sealed class StringsPanel : BfPanel
             if (s.Tag is "URL" or "REG" or "CMD" or "CRYPTO" or "IP") it.SubItems[1].ForeColor = T.Warn;
             e.Item = it;
         };
-        list.SelectedIndexChanged += (_, _) => { if (list.SelectedIndices.Count > 0) Bus.Learn(Explain.StringTag(shown[list.SelectedIndices[0]])); };
+        list.SelectedIndexChanged += (_, _) => { if (list.SelectedIndices.Count > 0) { var fs = shown[list.SelectedIndices[0]]; Bus.Learn(Explain.StringTag(fs)); Bus.Pick(fs.Text); } };
         list.DoubleClick += (_, _) => { if (list.SelectedIndices.Count > 0) Bus.GotoOffset(shown[list.SelectedIndices[0]].Offset); };
         filter.Font = T.F(12);
         filter.Items.AddRange(new object[] { "ALL", "URL", "IP", "PATH", "REG", "CMD", "CRYPTO", "EMAIL", "MSG" });

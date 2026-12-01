@@ -5,3 +5,6 @@ obj/
 # Ghidra + Java are downloaded by setup.cmd (about 1.2 GB, not in git)
 tools/
 # per-PC data lives in %APPDATA%\BlackFlag (passphrase fingerprint, encrypted notes): never in the repo
+
+# mission targets ARE kept (built by missions\build.cmd, embedded in BlackFlag)
+!missions/bin/

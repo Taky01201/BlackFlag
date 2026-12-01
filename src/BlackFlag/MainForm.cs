@@ -1,5 +1,7 @@
-// BlackFlag main window: top bar (case tabs, + OPEN FILE, + PANEL, LAYOUT, lock, clock) over a docking workspace
-// (DockPanelSuite: drag panels by their tab to dock / split / float, drag the edges to resize). Starts locked.
+// BlackFlag main window. Two rooms, switched in the top bar:
+//   ACADEMY = chapters and missions (AcademyView), LAB = the docking workspace where you take files apart
+//   (DockPanelSuite: drag panels by their tab to dock / split / float). Panels unlock as you solve missions.
+// Starts locked (passphrase), then the skull laughs while it loads.
 using WeifenLuo.WinFormsUI.Docking;
 
 namespace BlackFlag;
@@ -7,15 +9,13 @@ namespace BlackFlag;
 static class Program
 {
     [STAThread]
-    static int Main(string[] args)
+    static void Main(string[] args)
     {
-        // Claude Code calls "BlackFlag.exe --hook-guard" before each command of a session started from BlackFlag
-        if (args.Length > 0 && args[0] == "--hook-guard") { Store.Load(); return Live.HookGuard(); }
         ApplicationConfiguration.Initialize();
         T.InitScale();
         Store.Load();
+        Academy.Load();
         Application.Run(new MainForm(args.FirstOrDefault(File.Exists)));
-        return 0;
     }
 }
 
@@ -36,15 +36,21 @@ sealed class DarkColors : ProfessionalColorTable
 sealed class MainForm : Form
 {
     readonly DockPanel dock = new() { Dock = DockStyle.Fill, DocumentStyle = DocumentStyle.DockingWindow };
+    readonly AcademyView academy = new();
     readonly Panel top = new() { Dock = DockStyle.Top, BackColor = T.Bar };
     readonly FlowLayoutPanel tabs = new() { Dock = DockStyle.Fill, WrapContents = false, BackColor = T.Bar, AutoScroll = false };
     readonly FlowLayoutPanel right = new() { Dock = DockStyle.Right, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = T.Bar, AutoSize = true };
+    readonly Button academyBtn = T.B("ACADEMY"), labBtn = T.B("LAB");
+    readonly Button open = T.B("+ OPEN FILE"), add = T.B("+ PANEL ▾", true), layout = T.B("LAYOUT ▾");
+    readonly Label rank = T.L("", 11, T.Sub);
     readonly Label clock = T.L("", 11, T.Label);
     readonly LockView lockView = new();
     readonly UnlockView unlockView = new() { Visible = false };
     readonly Dictionary<string, BfPanel> panels = new();
     readonly List<Case> cases = new();
+    readonly HashSet<string> unlocked = new();
     Case? current;
+    bool inLab;
     readonly string? startFile;
     readonly ContextMenuStrip panelMenu = new() { Renderer = new ToolStripProfessionalRenderer(new DarkColors()) };
     readonly ContextMenuStrip layoutMenu = new() { Renderer = new ToolStripProfessionalRenderer(new DarkColors()) };
@@ -65,29 +71,37 @@ sealed class MainForm : Form
         dock.Theme = new VS2015DarkTheme();
         dock.BackColor = T.Bg;
         dock.AllowDrop = true;
-        foreach (var p in new BfPanel[] { new OverviewPanel(), new EntropyPanel(), new StringsPanel(), new ImportsPanel(), new CodePanel(),
-                     new AssemblyPanel(), new HexPanel(), new LearnPanel(), new NotesPanel(), new TerminalPanel(), new MapPanel(), new StepsPanel() })
+        foreach (var p in new BfPanel[] { new MissionPanel(), new OverviewPanel(), new EntropyPanel(), new StringsPanel(), new ImportsPanel(),
+                     new TransformPanel(), new CodePanel(), new AssemblyPanel(), new HexPanel(), new LearnPanel(), new NotesPanel() })
             panels[p.Id] = p;
+        foreach (var id in panels.Keys.Where(Academy.ToolUnlocked)) unlocked.Add(id);
 
         BuildTopBar();
         Controls.Add(dock);
+        Controls.Add(academy);
         Controls.Add(top);
         Controls.Add(unlockView);
         Controls.Add(lockView);
         lockView.BringToFront();
-        top.Visible = false;   // nothing of the workspace shows while locked
+        top.Visible = false;   // nothing shows while locked
 
         Bus.Open += p => BeginInvoke(() => Open(p));
         lockView.Unlocked += StartUnlock;
         unlockView.Finished += () => { unlockView.Visible = false; top.Visible = true; Bus.Learn(Explain.Welcome); };
-        DragEnter += (_, e) => { if (e.Data?.GetDataPresent(DataFormats.FileDrop) == true) e.Effect = DragDropEffects.Copy; };
-        DragDrop += (_, e) => { if (e.Data?.GetData(DataFormats.FileDrop) is string[] files) foreach (var f in files) Open(f); };
-        dock.DragEnter += (_, e) => { if (e.Data?.GetDataPresent(DataFormats.FileDrop) == true) e.Effect = DragDropEffects.Copy; };
-        dock.DragDrop += (_, e) => { if (e.Data?.GetData(DataFormats.FileDrop) is string[] files) foreach (var f in files) Open(f); };
+        academy.Start += StartMission;
+        MissionPanel.GoNext += StartMission;
+        MissionPanel.Restart += m => { Reopen(Academy.TargetPath(m)); };
+        Academy.Changed += () => BeginInvoke(OnProgress);
+        foreach (var c in new Control[] { this, dock })
+        {
+            c.DragEnter += (_, e) => { if (e.Data?.GetDataPresent(DataFormats.FileDrop) == true) e.Effect = DragDropEffects.Copy; };
+            c.DragDrop += (_, e) => { if (e.Data?.GetData(DataFormats.FileDrop) is string[] files) { ShowLab(); foreach (var f in files) Open(f); } };
+        }
         var t = new System.Windows.Forms.Timer { Interval = 1000 };
         t.Tick += (_, _) => clock.Text = DateTime.Now.ToString("HH:mm");
         t.Start();
         clock.Text = DateTime.Now.ToString("HH:mm");
+        UpdateRank();
     }
 
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); T.DarkTitleBar(Handle); }
@@ -102,23 +116,56 @@ sealed class MainForm : Form
         name.Margin = new Padding(0, T.Sc(2), T.Sc(16), 0);
         left.Controls.Add(icon);
         left.Controls.Add(name);
-        tabs.Padding = new Padding(0, T.Sc(6), 0, 0);
+        foreach (var b in new[] { academyBtn, labBtn }) { b.Margin = new Padding(0, T.Sc(-1), T.Sc(4), 0); left.Controls.Add(b); }
+        academyBtn.Click += (_, _) => ShowAcademy();
+        labBtn.Click += (_, _) => ShowLab();
+        tabs.Padding = new Padding(T.Sc(12), T.Sc(6), 0, 0);
         right.Padding = new Padding(0, T.Sc(7), T.Sc(10), 0);
 
         var lockBtn = T.B("🔒 LOCK");
         lockBtn.Click += (_, _) => LockNow();
-        var layout = T.B("LAYOUT ▾");
         layout.Click += (_, _) => { BuildLayoutMenu(); layoutMenu.Show(layout, new Point(0, layout.Height)); };
-        var add = T.B("+ PANEL ▾", true);
         add.Click += (_, _) => { BuildPanelMenu(); panelMenu.Show(add, new Point(0, add.Height)); };
-        var open = T.B("+ OPEN FILE");
         open.Click += (_, _) => PickFile();
         clock.Margin = new Padding(T.Sc(6), T.Sc(8), 0, 0);
-        foreach (var b in new Control[] { clock, lockBtn, layout, add, open }) { b.Margin = new Padding(T.Sc(6), 0, 0, 0); right.Controls.Add(b); }
+        rank.Margin = new Padding(T.Sc(10), T.Sc(8), T.Sc(6), 0);
+        foreach (var b in new Control[] { clock, lockBtn, rank, layout, add, open }) { b.Margin = new Padding(T.Sc(6), b.Margin.Top, b.Margin.Right, 0); right.Controls.Add(b); }
         top.Controls.Add(tabs);
         top.Controls.Add(right);
         top.Controls.Add(left);
     }
+
+    static void Mark(Button b, bool on)
+    {
+        b.BackColor = on ? T.Hi : T.Panel;
+        b.ForeColor = on ? T.OnHi : T.Hi;
+        b.Font = T.F(12, on ? FontStyle.Bold : FontStyle.Regular);
+        b.FlatAppearance.BorderColor = on ? T.Hi : T.Line;
+    }
+
+    void ShowAcademy()
+    {
+        inLab = false;
+        academy.Rebuild();
+        academy.Visible = true;
+        academy.BringToFront();
+        foreach (var c in new Control[] { tabs, open, add, layout }) c.Visible = false;
+        Mark(academyBtn, true);
+        Mark(labBtn, false);
+        Text = "BlackFlag · Academy";
+    }
+
+    void ShowLab()
+    {
+        inLab = true;
+        academy.Visible = false;
+        foreach (var c in new Control[] { tabs, open, add, layout }) c.Visible = true;
+        Mark(academyBtn, false);
+        Mark(labBtn, true);
+        Text = current == null ? "BlackFlag · Lab" : $"BlackFlag · {current.Name}";
+    }
+
+    void UpdateRank() => rank.Text = $"{Academy.Rank} · {Academy.Total} pts";
 
     // MARK: lock / unlock
 
@@ -133,15 +180,21 @@ sealed class MainForm : Form
         {
             void Log(string s) => BeginInvoke(() => unlockView.Log(s));
             Log("decrypting case notes ........ OK");
-            await Task.Delay(350);
+            await Task.Delay(300);
+            Log($"academy: {Academy.All.Count(Academy.Solved)}/{Academy.All.Length} missions · rank {Academy.Rank}");
+            await Task.Delay(300);
             Log(GhidraJob.Available ? "ghidra + java found ........... OK" : "ghidra not found (tools folder) · code panel limited");
-            await Task.Delay(350);
+            await Task.Delay(300);
             BeginInvoke(() =>
             {
                 RestoreLayout();
-                unlockView.Log("restoring workspace layout ... OK");
-                if (startFile != null && cases.Count == 0) Open(startFile);
-                else foreach (var p in panels.Values) p.ShowCase(current);
+                unlockView.Log("restoring the lab ............ OK");
+                if (startFile != null && cases.Count == 0) { ShowLab(); Open(startFile); }
+                else
+                {
+                    foreach (var p in panels.Values) p.ShowCase(current);
+                    if (inLab) ShowLab(); else ShowAcademy();
+                }
                 done = true;
             });
         });
@@ -170,8 +223,46 @@ sealed class MainForm : Form
     {
         if (!lockView.Visible && !unlockView.Visible) { ((NotesPanel)panels["notes"]).Flush(); SaveLayout("_last"); }
         GhidraJob.KillAll();
-        ((TerminalPanel)panels["terminal"]).StopClaude();
         base.OnFormClosing(e);
+    }
+
+    // MARK: missions
+
+    void StartMission(Mission m)
+    {
+        string path;
+        try { path = Academy.Prepare(m); }
+        catch (Exception ex) { MessageBox.Show("Couldn't prepare the mission: " + ex.Message, "BlackFlag"); return; }
+        MissionPanel.Set(m);
+        ShowLab();
+        if (panels["mission"].DockPanel == null) panels["mission"].Show(dock, DockState.DockRight); else panels["mission"].Show();
+        Reopen(path);
+        panels["mission"].Activate();
+        Bus.Learn(new Topic($"MISSION {m.Id} · {m.Title}", m.Story + "\n\n" + m.Goal +
+            "\n\nThe target is open in the Lab. ▶ RUN TARGET (Mission panel) starts it in its own window." +
+            (m.Tools.Length > 0 ? "\n\nNEW TOOL: " + string.Join(", ", m.Tools.Select(t => Academy.ToolNames[t])) + "." : "")));
+    }
+
+    /// Opens a file fresh (the target was rewritten with new secrets).
+    void Reopen(string path)
+    {
+        var old = cases.FirstOrDefault(c => string.Equals(c.Path, path, StringComparison.OrdinalIgnoreCase));
+        if (old != null) cases.Remove(old);
+        if (current == old) current = null;
+        Open(path);
+    }
+
+    void OnProgress()
+    {
+        UpdateRank();
+        foreach (var id in panels.Keys.Where(id => !unlocked.Contains(id) && Academy.ToolUnlocked(id)).ToList())
+        {
+            unlocked.Add(id);
+            var anchor = panels["learn"].DockPanel != null ? panels["learn"] : null;
+            if (anchor?.Pane != null) panels[id].Show(anchor.Pane, null); else panels[id].Show(dock, DockState.Document);
+            panels[id].ShowCase(current);
+        }
+        if (!inLab) academy.Rebuild();
     }
 
     // MARK: cases
@@ -179,7 +270,7 @@ sealed class MainForm : Form
     void PickFile()
     {
         using var dlg = new OpenFileDialog { Title = "Open a file to investigate (BlackFlag only reads it)", Filter = "Any file|*.*" };
-        if (dlg.ShowDialog(this) == DialogResult.OK) Open(dlg.FileName);
+        if (dlg.ShowDialog(this) == DialogResult.OK) { ShowLab(); Open(dlg.FileName); }
     }
 
     void Open(string path)
@@ -194,7 +285,7 @@ sealed class MainForm : Form
             if (fi.Length > 300_000_000) { MessageBox.Show("Files over 300 MB aren't supported yet.", "BlackFlag"); return; }
             var c = new Case(path);
             cases.Add(c);
-            Store.AddRecent(path);
+            if (!path.StartsWith(Academy.WorkDir, StringComparison.OrdinalIgnoreCase)) Store.AddRecent(path);
             Select(c);
         }
         catch (Exception ex) { MessageBox.Show("Couldn't open it: " + ex.Message, "BlackFlag"); }
@@ -207,8 +298,8 @@ sealed class MainForm : Form
         current = c;
         foreach (var p in panels.Values) p.ShowCase(c);
         RebuildTabs();
-        Text = c == null ? "BlackFlag" : $"BlackFlag · {c.Name}";
-        if (c != null) Bus.Learn(new Topic("CASE: " + c.Name, c.Verdict + "\n\n" + c.VerdictMore + "\n\nNext: look at STRINGS and IMPORTS for clues, then CODE."));
+        if (inLab) Text = c == null ? "BlackFlag · Lab" : $"BlackFlag · {c.Name}";
+        if (c != null) Bus.Learn(new Topic("CASE: " + c.Name, c.Verdict + "\n\n" + c.VerdictMore));
     }
 
     void RebuildTabs()
@@ -221,7 +312,7 @@ sealed class MainForm : Form
             var tab = new Button
             {
                 Text = c.Name + "  ✕", FlatStyle = FlatStyle.Flat, AutoSize = true, Font = T.F(12, sel ? FontStyle.Bold : FontStyle.Regular),
-                BackColor = sel ? T.Hi : T.Bar, ForeColor = sel ? T.OnHi : T.Text, Margin = new Padding(0, 0, T.Sc(2), 0), Cursor = Cursors.Hand,
+                BackColor = sel ? T.Select : T.Bar, ForeColor = sel ? T.Hi : T.Text, Margin = new Padding(0, 0, T.Sc(2), 0), Cursor = Cursors.Hand,
             };
             tab.FlatAppearance.BorderColor = sel ? T.Hi : T.Line2;
             var cs = c;
@@ -250,6 +341,11 @@ sealed class MainForm : Form
         panelMenu.Items.Add(new ToolStripLabel("ADD A PANEL") { ForeColor = T.Label, Font = T.F(10) });
         foreach (var p in panels.Values)
         {
+            if (!Academy.ToolUnlocked(p.Id))
+            {
+                panelMenu.Items.Add(new ToolStripMenuItem($"🔒 {p.Text} · unlocks in {Academy.WhereUnlocks(p.Id)}") { ForeColor = T.Dim, Font = T.F(12), Enabled = false });
+                continue;
+            }
             bool shown = p.DockPanel != null && !p.IsHidden;
             var it = new ToolStripMenuItem((shown ? "✓ " : "+ ") + p.Text) { ForeColor = shown ? T.Sub : T.Hi, Font = T.F(12) };
             var panel = p;
@@ -268,10 +364,7 @@ sealed class MainForm : Form
         layoutMenu.Items.Clear();
         void Item(string text, Action a) { var it = new ToolStripMenuItem(text) { ForeColor = T.Hi, Font = T.F(12) }; it.Click += (_, _) => a(); layoutMenu.Items.Add(it); }
         layoutMenu.Items.Add(new ToolStripLabel("LAYOUTS") { ForeColor = T.Label, Font = T.F(10) });
-        Item("Study (default)", () => ApplyBuiltIn("Study"));
-        Item("Code focus", () => ApplyBuiltIn("Code"));
-        Item("Firmware", () => ApplyBuiltIn("Firmware"));
-        Item("Watch Claude (octopus map)", () => ApplyBuiltIn("Watch"));
+        Item("Default", ApplyDefault);
         foreach (var f in Directory.GetFiles(Store.Layouts, "*.xml").Where(f => !Path.GetFileName(f).StartsWith("_")))
         {
             var name = Path.GetFileNameWithoutExtension(f);
@@ -285,62 +378,48 @@ sealed class MainForm : Form
             name = string.Concat(name.Split(Path.GetInvalidFileNameChars())).Trim();
             if (name.Length > 0) SaveLayout(name);
         });
+        layoutMenu.Items.Add(new ToolStripSeparator());
+        Item((Store.Config.AllTools ? "☑" : "☐") + " Every tool open (skip the Academy ladder)", () =>
+        {
+            Store.Config.AllTools = !Store.Config.AllTools;
+            Store.Save();
+            if (!Store.Config.AllTools) { unlocked.Clear(); foreach (var id in panels.Keys.Where(Academy.ToolUnlocked)) unlocked.Add(id); ApplyDefault(); }
+            else Academy.Touch();
+        });
     }
 
     void DetachAll()
     {
         foreach (var p in panels.Values) p.DockPanel = null;
+        foreach (var c in dock.Contents.ToArray()) if (c is DockContent dc) dc.Close();
     }
 
-    void ApplyBuiltIn(string name)
+    /// Left: what the file is. Middle: the bytes / code. Right: the mission + LEARN.
+    void ApplyDefault()
     {
         DetachAll();
+        bool On(string id) => Academy.ToolUnlocked(id);
         var p = panels;
-        switch (name)
+        dock.DockLeftPortion = 0.26;
+        dock.DockRightPortion = 0.3;
+        p["hex"].Show(dock, DockState.Document);
+        foreach (var id in new[] { "code", "asm" }) if (On(id)) p[id].Show(dock, DockState.Document);
+        p["overview"].Show(dock, DockState.DockLeft);
+        DockPane? clues = null;
+        foreach (var id in new[] { "strings", "imports", "entropy" })
         {
-            case "Code":
-                dock.DockLeftPortion = 0.22; dock.DockRightPortion = 0.28;
-                p["code"].Show(dock, DockState.Document);
-                p["strings"].Show(dock, DockState.DockLeft);
-                p["imports"].Show(p["strings"].Pane, DockAlignment.Bottom, 0.5);
-                p["asm"].Show(dock, DockState.DockRight);
-                p["learn"].Show(p["asm"].Pane, DockAlignment.Bottom, 0.45);
-                break;
-            case "Watch":
-                dock.DockLeftPortion = 0.34; dock.DockRightPortion = 0.26;
-                p["map"].Show(dock, DockState.Document);
-                p["terminal"].Show(dock, DockState.DockLeft);
-                p["steps"].Show(dock, DockState.DockRight);
-                p["learn"].Show(p["steps"].Pane, DockAlignment.Bottom, 0.5);
-                break;
-            case "Firmware":
-                dock.DockLeftPortion = 0.25; dock.DockRightPortion = 0.3; dock.DockBottomPortion = 0.3;
-                p["code"].Show(dock, DockState.Document);
-                p["overview"].Show(dock, DockState.DockLeft);
-                p["entropy"].Show(p["overview"].Pane, DockAlignment.Bottom, 0.4);
-                p["hex"].Show(dock, DockState.DockRight);
-                p["learn"].Show(p["hex"].Pane, DockAlignment.Bottom, 0.4);
-                p["strings"].Show(dock, DockState.DockBottom);
-                p["notes"].Show(p["strings"].Pane, null);
-                break;
-            default:   // Study
-                dock.DockLeftPortion = 0.27; dock.DockRightPortion = 0.27;
-                p["code"].Show(dock, DockState.Document);
-                p["overview"].Show(dock, DockState.DockLeft);
-                p["strings"].Show(p["overview"].Pane, DockAlignment.Bottom, 0.5);
-                p["imports"].Show(p["strings"].Pane, null);
-                p["entropy"].Show(p["overview"].Pane, null);
-                p["learn"].Show(dock, DockState.DockRight);
-                p["hex"].Show(p["learn"].Pane, DockAlignment.Bottom, 0.55);
-                p["asm"].Show(p["hex"].Pane, null);
-                p["notes"].Show(p["learn"].Pane, null);
-                p["learn"].Activate();
-                p["hex"].Activate();
-                p["overview"].Activate();
-                p["strings"].Activate();
-                break;
+            if (!On(id)) continue;
+            if (clues == null) { p[id].Show(p["overview"].Pane, DockAlignment.Bottom, 0.55); clues = p[id].Pane; }
+            else p[id].Show(clues, null);
         }
-        Store.Config.Layout = name;
+        p["mission"].Show(dock, DockState.DockRight);
+        p["learn"].Show(p["mission"].Pane, DockAlignment.Bottom, 0.45);
+        foreach (var id in new[] { "transform", "notes" }) if (On(id)) p[id].Show(p["learn"].Pane, null);
+        p["learn"].Activate();
+        if (On("strings")) p["strings"].Activate();
+        p["hex"].Activate();
+        p["mission"].Activate();
+        Store.Config.Layout = "Default";
         Store.Save();
     }
 
@@ -354,17 +433,20 @@ sealed class MainForm : Form
         try
         {
             DetachAll();
-            dock.LoadFromXml(file, s => panels.GetValueOrDefault(s));
+            dock.LoadFromXml(file, s => panels.TryGetValue(s, out var p) && Academy.ToolUnlocked(s) ? p : null);
+            // panels that no longer exist or are still locked come back as empty placeholders: close them
+            foreach (var c in dock.Contents.ToArray()) if (c is DockContent dc && dc is not BfPanel) dc.Close();
+            if (panels["mission"].DockPanel == null) panels["mission"].Show(dock, DockState.DockRight);
         }
-        catch { ApplyBuiltIn("Study"); }
+        catch { ApplyDefault(); }
     }
 
     void RestoreLayout()
     {
-        var last = Path.Combine(Store.Layouts, "_last.xml");
         if (dock.Contents.Count > 0) return;   // already set up (locked and unlocked again)
-        if (File.Exists(last)) LoadLayoutFile(last); else ApplyBuiltIn(Store.Config.Layout);
-        if (dock.Contents.Count == 0) ApplyBuiltIn("Study");   // a broken saved layout
+        var last = Path.Combine(Store.Layouts, "_last.xml");
+        if (File.Exists(last)) LoadLayoutFile(last); else ApplyDefault();
+        if (!dock.Contents.OfType<BfPanel>().Any(p => p.Id == "hex")) ApplyDefault();   // an old or broken layout
     }
 
     string? Ask(string question)

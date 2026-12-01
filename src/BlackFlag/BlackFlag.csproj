@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>BlackFlag</AssemblyName>
     <ApplicationIcon>Assets\BlackFlag.ico</ApplicationIcon>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <Product>BlackFlag</Product>
     <!-- DockPanelSuite is an older WinForms library: fine on .NET 10, just quiet its warnings -->
     <NoWarn>$(NoWarn);NU1701;WFO1000</NoWarn>
@@ -30,6 +30,10 @@
     <EmbeddedResource Include="Assets\bf_mouth1.png" LogicalName="bf_mouth1.png" />
     <EmbeddedResource Include="Assets\bf_mouth2.png" LogicalName="bf_mouth2.png" />
     <EmbeddedResource Include="Assets\bf_mouth3.png" LogicalName="bf_mouth3.png" />
+    <!-- Academy mission targets (built by missions\build.cmd) and their C source for the debrief -->
+    <EmbeddedResource Include="..\..\missions\bin\*.exe" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\missions\src\*.c" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\missions\src\bf.h" LogicalName="bf.h" />
     <None Include="GhidraScripts\*.java" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

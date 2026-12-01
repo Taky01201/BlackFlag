@@ -1,8 +1,10 @@
 # BlackFlag
 
-Taki's reverse-engineering learning lab for Windows. Drop in a file, and BlackFlag shows what it is, the clues inside it,
-and its code (via Ghidra for machine code, ILSpy's engine for .NET), with a **LEARN** panel that explains whatever you
-click. It only **reads** files: nothing is ever run or changed.
+Taki's reverse-engineering school and workshop for Windows. The **ACADEMY** teaches by doing: missions are real little
+programs built to be broken, and BlackFlag's tools unlock as you climb. The **LAB** takes any file apart: what it is, the
+clues inside it, and its code (Ghidra for machine code, ILSpy's engine for .NET), with a **LEARN** panel that explains
+whatever you click. Files you open are only **read**; the only thing BlackFlag ever runs is a mission target, when you
+press ▶ RUN TARGET.
 
 Use it on your own files and devices (learning, making your own things work together). Not for cracking paid software
 or cheating in online games.
@@ -33,33 +35,45 @@ You can also drag a file onto the exe, or pass it on the command line.
 2. After the passphrase the skull laughs while BlackFlag loads (≈ 2 s).
 3. **+ OPEN FILE** (Ctrl+O) or drag files onto the window. Each file is a tab (✕ or middle-click closes it).
 
-## Watch Claude work (0.3)
+## Academy (0.4): learn by breaking real programs
 
-**LAYOUT → Watch Claude (octopus map)**. BlackFlag becomes the translator between you and Claude:
+BlackFlag has two rooms (top bar):
 
-- **CLAUDE TERMINAL** (left): pick a folder, **▶ START CLAUDE**. A real Claude Code session runs inside BlackFlag
-  (BlackFlag draws the screen itself through Windows' pseudo console). Click the black area and type. Right-click or
-  Ctrl+V pastes. **■ STOP** kills Claude and everything it started, instantly. *skip permissions* =
-  `--dangerously-skip-permissions` (Claude doesn't ask before acting).
-- **🛡 DEVICE GUARD: ON / OFF**: on by default. Before every command Claude runs in a session started here, BlackFlag
-  checks it (a Claude Code hook: `BlackFlag.exe --hook-guard`). Commands that WRITE to a device (fastboot flash, mtk w/e,
-  esptool write_flash, dd, erase…) are blocked and Claude is told why; reading from devices still works. Blocks are
-  logged in `%APPDATA%\BlackFlag\guard.log`. Turn it off only on purpose, with a verified backup.
-- **WORK MAP** (middle): Claude is the big octopus. Reading a file = a little octopus runs to the file and brings the
-  page back; changing a file = it carries an amber page there; searching = magnifier; commands = the terminal box,
-  internet = globe, devices = red chip, helpers = purple. Your messages arrive as an envelope. Bottom: a timeline of the
-  last steps (click one for the plain-language explanation) and the cost meter (tokens since you opened the map, in API
-  prices; on a Claude plan it counts toward your limits, it isn't billed).
-- **STEPS** (right): every step in plain language, newest at the bottom.
+- **ACADEMY**: chapters and missions, your rank and points. Each mission is a real little Windows program built for you
+  to break (`missions\src\*.c`). **START ▶** opens it in the Lab.
+- **LAB**: where you work. The MISSION panel shows the goal, **▶ RUN TARGET** (the target in its own window),
+  the flag box / quiz, hints and, once solved, the debrief + **SEE THE SOURCE CODE**.
 
-The map follows the session started in the terminal; with none, it follows the newest Claude Code session on this PC
-(read from `~\.claude\projects\…\*.jsonl`, read-only).
+Every start writes FRESH secrets into the target (new password + flag each time; ↻ NEW SECRETS makes a new copy), so
+answers can't be memorised or looked up. Only a SHA-256 of each answer is stored (`%APPDATA%\BlackFlag\progress.json`).
+100 pts per mission, −25 per hint. Pirate ranks: Deckhand → Lookout → Gunner → Boatswain → Quartermaster → First Mate → Captain.
+
+**Tools unlock as you go** (each mission brings the panel it needs): start = Mission, Overview, Hex, Learn, Notes;
+1.1 Strings; 1.2 Imports + Entropy; 1.4 Transform; chapter 2 Assembly + Code (Ghidra). LAYOUT → *Every tool open*
+skips the ladder (for real work on your own files).
+
+| Chapter | | Status |
+|---|---|---|
+| 1 EYES | strings, file anatomy, reversed and Caesar-shifted passwords | **4 missions, built** |
+| 2 TRANSLATION | C next to its assembly (Ghidra) | next |
+| 3 CRACKING | jumps, compares, patch a byte | planned |
+| 4 LIVE | debugger: memory + registers step by step | planned |
+| 5 ALGORITHMS | key checks, keygens | planned |
+| 6 WEB | a fake web shop inside BlackFlag: requests, logins, leaked keys, broken access | planned |
+| 7 MEMORY BUGS | overflow, use-after-free on a toy server | planned |
+| 8 REAL-WORLD SIMS | fake smart-lock firmware (ARM), fake Android app, harmless "malware" | planned |
+| 9 GRADUATE | your own website and devices, CTFs, bug bounties | planned |
+
+**Mission targets**: no C library, only kernel32 (`missions\src\bf.h`), so each .exe is ~4 KB and everything in it was put
+there by the mission. Secrets live in 48-byte "slots" that start with a marker (`@@BF:PASS@@`); BlackFlag finds the marker
+and overwrites the slot. The flag slot is XOR-ed with 0x5A. Rebuild after changing a mission: `missions\build.cmd`
+(needs Visual Studio Build Tools, C++); the .exe files are in git and embedded in BlackFlag.exe, so other PCs need no compiler.
+Targets read from the keyboard or a pipe (ReadFile), run only from `%APPDATA%\BlackFlag\missions\<id>\`, never use the network.
 
 ## The workspace
 
 Panels you can drag by their tab anywhere: dock left/right/top/bottom, split, stack as tabs, or float as a window.
-Drag the edges to resize. **+ PANEL** brings back a closed panel. **LAYOUT**: Study (default), Code focus, Firmware,
-or your own (Save layout as…). The last layout is restored when you unlock.
+Drag the edges to resize. **+ PANEL** brings back a closed panel. **LAYOUT**: Default or your own (Save layout as…). The last layout is restored when you unlock.
 
 | Panel | What it shows |
 |---|---|
@@ -72,6 +86,8 @@ or your own (Save layout as…). The last layout is restored when you unlock.
 | Hex | the bytes, regions shaded (headers, sections), go to / find bytes or text |
 | Learn | explains what you clicked in any panel |
 | Notes | your notes per file, encrypted with your passphrase |
+| Mission | the running mission: goal, run target, flag / quiz, hints, debrief |
+| Transform | reverse, Caesar (all 25 shifts), XOR one byte (readable keys only), Base64, hex ↔ text |
 
 ## Electron apps (0.2.0) and FINDINGS
 

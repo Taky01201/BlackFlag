@@ -19,6 +19,8 @@ sealed class Config
     public string Layout { get; set; } = "Study";
     /// Per file (sha256): what Ghidra should use for raw firmware ("ARM:LE:32:v5t" + base address).
     public Dictionary<string, string[]> RawSettings { get; set; } = new();
+    /// true = every tool open, skipping the Academy ladder (LAYOUT menu).
+    public bool AllTools { get; set; }
 }
 
 static class Store

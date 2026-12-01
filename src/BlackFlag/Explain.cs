@@ -13,6 +13,8 @@ static class Bus
     public static void Learn(Topic t) => Learned?.Invoke(t);
     public static void Learn(string title, string body) => Learned?.Invoke(new Topic(title, body));
     public static void GotoOffset(long off) => Goto?.Invoke(off);
+    public static event Action<string>? Picked;      // a string was picked (STRINGS) → TRANSFORM can use it
+    public static void Pick(string s) => Picked?.Invoke(s);
 }
 
 static class Explain
@@ -203,5 +205,5 @@ static class Explain
     public static readonly Topic Signed = new("DIGITAL SIGNATURE",
         "A signature proves who made the file and that nobody changed it. Big companies sign their programs. Unsigned is normal for hobby tools (like your own Ghost PC), but suspicious for something that claims to be from Microsoft.");
     public static readonly Topic Welcome = new("WELCOME TO BLACKFLAG",
-        "Open a file (top bar or drag & drop). Then go left to right:\n\n01 IDENTIFY: Overview + Entropy: what is it?\n02 CLUES: Strings + Imports: what does it say and use?\n03 CODE: Ghidra / ILSpy: read the logic.\n04 NOTES: write down what you found (encrypted with your passphrase).\n\nClick anything in any panel and this panel explains it.\n\nOnly use it on your own files and devices. Nothing is ever run or changed.");
+        "Two rooms:\n\nACADEMY: missions. Each one is a real little program built for you to break. Solve it, paste the flag, get the debrief and your next tool.\n\nLAB: where you work. Open any file (top bar or drag & drop): your mission targets, or your own files. Panels unlock as you climb the Academy.\n\nClick anything in any panel and this LEARN panel explains it.\n\nOnly your own files and devices, and targets made for practice.");
 }
