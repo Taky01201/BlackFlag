@@ -91,7 +91,7 @@ sealed class HexView : Control
         if (row < 0) return;
         int col = -1, cw = CharW, x0 = T.Sc(8) + cw * 10;
         if (e.X >= x0 && e.X < x0 + cw * 49) col = (int)((e.X - x0) / (cw * 3.0625));
-        int ax = x0 + cw * 51;
+        int ax = x0 + cw * 50;   // x0 already includes the 10 offset columns: ASCII starts at column 60, like the header
         if (e.X >= ax && e.X < ax + cw * 16) col = (e.X - ax) / cw;
         if (col is < 0 or > 15) return;
         long off = (bar.Value + row) * 16L + col;
@@ -129,7 +129,7 @@ sealed class HexView : Control
                 if (off == selected) { using var p = new Pen(T.Warn, 2); g.DrawRectangle(p, hx - 1, y, cw * 2 + 2, rh - 2); }
                 TextRenderer.DrawText(g, b[off].ToString("X2"), Font, new Point(hx, y), fg, TextFormatFlags.NoPadding);
                 char ch = b[off] is >= 0x20 and < 0x7F ? (char)b[off] : '.';
-                int ax = x0 + cw * 51 + k * cw;
+                int ax = x0 + cw * 60 + k * cw;   // under "ASCII" in the header (column 60)
                 if (off == selected) { using var p = new Pen(T.Warn, 1); g.DrawRectangle(p, ax - 1, y, cw + 1, rh - 2); }
                 TextRenderer.DrawText(g, ch.ToString(), Font, new Point(ax, y), b[off] is >= 0x20 and < 0x7F ? T.Hi : T.Dim, TextFormatFlags.NoPadding);
             }

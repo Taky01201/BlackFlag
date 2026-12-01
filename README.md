@@ -35,7 +35,7 @@ You can also drag a file onto the exe, or pass it on the command line.
 2. After the passphrase the skull laughs while BlackFlag loads (≈ 2 s).
 3. **+ OPEN FILE** (Ctrl+O) or drag files onto the window. Each file is a tab (✕ or middle-click closes it).
 
-## Academy (0.4): learn by breaking real programs
+## Academy (0.5): learn by breaking real programs
 
 BlackFlag has two rooms (top bar):
 
@@ -46,7 +46,16 @@ BlackFlag has two rooms (top bar):
 
 Every start writes FRESH secrets into the target (new password + flag each time; ↻ NEW SECRETS makes a new copy), so
 answers can't be memorised or looked up. Only a SHA-256 of each answer is stored (`%APPDATA%\BlackFlag\progress.json`).
-100 pts per mission, −25 per hint. Pirate ranks: Deckhand → Lookout → Gunner → Boatswain → Quartermaster → First Mate → Captain.
+Some missions also change shape per start (1.2 picks a 32- or 64-bit program and new questions; 1.8 picks a different
+Windows program).
+
+**Tiers** (0.5): each chapter climbs TRAINING → EASY → MEDIUM → HARD → EXPERT. HARD and EXPERT are real-world style
+(leaky apps, firmware, real Windows programs). Points: 50 / 100 / 150 / 250 / 400; each hint costs a quarter of them.
+Pirate ranks: Deckhand → Lookout → Gunner → Boatswain → Quartermaster → First Mate → Captain.
+
+**Briefing + free tutorial**: every mission has a BRIEFING (what you know going in). 📖 TUTORIAL (Mission panel, free,
+starts by itself the first time) lays floating bubbles with arrows over the real panels. **📖 TOUR** (top bar) walks
+through every part of the app, also the panels you haven't unlocked yet.
 
 **Tools unlock as you go** (each mission brings the panel it needs): start = Mission, Overview, Hex, Learn, Notes;
 1.1 Strings; 1.2 Imports + Entropy; 1.4 Transform; chapter 2 Assembly + Code (Ghidra). LAYOUT → *Every tool open*
@@ -54,14 +63,14 @@ skips the ladder (for real work on your own files).
 
 | Chapter | | Status |
 |---|---|---|
-| 1 EYES | strings, file anatomy, reversed and Caesar-shifted passwords | **4 missions, built** |
+| 1 EYES | 1.1 Welcome Mat (training), 1.2 Anatomy, 1.3 Mirror (easy), 1.4 Caesar, 1.5 GhostLock XOR (medium), 1.6 ChatterBox leaky config (hard), 1.7 Smart Lock firmware, 1.8 Field Triage of a real Windows program (expert) | **8 missions, built** |
 | 2 TRANSLATION | C next to its assembly (Ghidra) | next |
 | 3 CRACKING | jumps, compares, patch a byte | planned |
 | 4 LIVE | debugger: memory + registers step by step | planned |
 | 5 ALGORITHMS | key checks, keygens | planned |
 | 6 WEB | a fake web shop inside BlackFlag: requests, logins, leaked keys, broken access | planned |
 | 7 MEMORY BUGS | overflow, use-after-free on a toy server | planned |
-| 8 REAL-WORLD SIMS | fake smart-lock firmware (ARM), fake Android app, harmless "malware" | planned |
+| 8 REAL-WORLD SIMS | ARM firmware code, fake Android app, harmless "malware" | planned |
 | 9 GRADUATE | your own website and devices, CTFs, bug bounties | planned |
 
 **Mission targets**: no C library, only kernel32 (`missions\src\bf.h`), so each .exe is ~4 KB and everything in it was put
@@ -80,14 +89,14 @@ Drag the edges to resize. **+ PANEL** brings back a closed panel. **LAYOUT**: De
 | Overview | verdict, format, made with, CPU, entropy, packed?, signed?, sections |
 | Entropy map | how random each part of the file is (click → Hex) |
 | Strings | readable text, tagged URL / IP / PATH / REG / CMD / CRYPTO / MSG; search; double-click → Hex |
-| Imports | what it asks Windows for, grouped by ability (network, starts programs, registry, injection…) |
+| Imports | what it asks Windows for, grouped by ability (network, starts programs, registry, injection…) or by DLL |
 | Code | **.NET**: classes → C# (ILSpy engine). **Native / ELF / firmware**: ▶ RUN GHIDRA → functions → C |
 | Assembly | the entry point's first instructions (Iced), or the selected Ghidra function's assembly |
-| Hex | the bytes, regions shaded (headers, sections), go to / find bytes or text |
+| Hex | the bytes, regions shaded (headers, sections), go to / find bytes or text, ⧉ copy hex from the clicked byte |
 | Learn | explains what you clicked in any panel |
 | Notes | your notes per file, encrypted with your passphrase |
 | Mission | the running mission: goal, run target, flag / quiz, hints, debrief |
-| Transform | reverse, Caesar (all 25 shifts), XOR one byte (readable keys only), Base64, hex ↔ text |
+| Transform | reverse, Caesar (all 25 shifts), XOR one byte (text or hex input, ★ = likeliest key), Base64, inflate zlib, hex ↔ text |
 
 ## Electron apps (0.2.0) and FINDINGS
 

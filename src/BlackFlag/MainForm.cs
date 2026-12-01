@@ -127,7 +127,7 @@ sealed class MainForm : Form
 
         lockBtn = T.B("🔒 LOCK");
         lockBtn.Click += (_, _) => LockNow();
-        tourBtn.Click += (_, _) => { ShowLab(); (tour ??= new TourOverlay(this, Locate)).Start(AppTour.Steps); };
+        tourBtn.Click += (_, _) => { ShowLab(); (tour ??= new TourOverlay(this, Locate)).Start(AppTour.Steps, "BLACKFLAG TOUR"); };
         layout.Click += (_, _) => { BuildLayoutMenu(); layoutMenu.Show(layout, new Point(0, layout.Height)); };
         add.Click += (_, _) => { BuildPanelMenu(); panelMenu.Show(add, new Point(0, add.Height)); };
         open.Click += (_, _) => PickFile();

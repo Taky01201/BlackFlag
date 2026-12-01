@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>BlackFlag</AssemblyName>
     <ApplicationIcon>Assets\BlackFlag.ico</ApplicationIcon>
-    <Version>0.4.0</Version>
+    <Version>0.5.0</Version>
     <Product>BlackFlag</Product>
     <!-- DockPanelSuite is an older WinForms library: fine on .NET 10, just quiet its warnings -->
     <NoWarn>$(NoWarn);NU1701;WFO1000</NoWarn>

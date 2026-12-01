@@ -36,7 +36,7 @@ sealed class AcademyView : SkullPanel
         Add(T.L($"RANK: {Academy.Rank}", 28, T.Hi), gap: 2);
         Add(T.L($"{Academy.Total} pts · {Academy.NextRank} · {Academy.All.Count(Academy.Solved)} of {Academy.All.Length} missions solved", 12, T.Sub), gap: 4);
         Add(T.L("Each mission is a real program I built for you. Break it in the LAB, paste the flag, get the debrief and the next tool. " +
-                "100 pts per mission, −25 per hint. Targets run only on this PC and never touch the internet.", 12, T.Label), gap: 18);
+                "Points by tier: TRAINING 50 · EASY 100 · MEDIUM 150 · HARD 250 · EXPERT 400; each hint costs a quarter. Targets run only on this PC and never touch the internet.", 12, T.Label), gap: 18);
 
         foreach (var ch in Academy.Chapters)
         {

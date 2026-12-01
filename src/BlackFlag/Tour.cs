@@ -10,6 +10,7 @@ sealed class TourOverlay : Form
     readonly Func<string, Rectangle?> locate;               // target → screen rectangle (null = skip the step)
     readonly Button back = T.B("◀ BACK"), next = T.B("NEXT ▶", true), close = T.B("✕");
     TourStep[] steps = Array.Empty<TourStep>();
+    string label = "TUTORIAL";
     int at;
     Rectangle target, bubble;
     readonly Font titleFont = T.F(15, FontStyle.Bold), bodyFont = T.F(13), smallFont = T.F(10);
@@ -39,9 +40,10 @@ sealed class TourOverlay : Form
         owner.Resize += (_, _) => { if (Visible) Place(); };
     }
 
-    public void Start(TourStep[] tour)
+    public void Start(TourStep[] tour, string label = "TUTORIAL")
     {
         steps = tour;
+        this.label = label;
         at = 0;
         if (!Visible) Show(owner);
         Place();
@@ -125,7 +127,7 @@ sealed class TourOverlay : Form
         using (var pen = new Pen(T.Warn, T.Sc(2))) g.DrawRectangle(pen, bubble);
         var step = steps[at];
         int x = bubble.Left + T.Sc(16), y = bubble.Top + T.Sc(12), w = bubble.Width - T.Sc(32);
-        TextRenderer.DrawText(g, $"TUTORIAL {at + 1}/{steps.Length}  ·  free", smallFont, new Point(x, y), T.Label);
+        TextRenderer.DrawText(g, $"{label} {at + 1}/{steps.Length}  ·  free", smallFont, new Point(x, y), T.Label);
         y += T.Sc(18);
         var tr = new Rectangle(x, y, w, 1000);
         var tsz = TextRenderer.MeasureText(step.Title, titleFont, new Size(w, 0), TextFormatFlags.WordBreak);
